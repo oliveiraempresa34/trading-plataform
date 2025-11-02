@@ -1,0 +1,1140 @@
+// Prisma Schema for Trading Platform
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  username      String   @unique
+  password      String
+  firstName     String?
+  lastName      String?
+  role          UserRole @default(USER)
+  isActive      Boolean  @default(true)
+  emailVerified Boolean  @default(false)
+
+  // 2FA
+  twoFactorEnabled Boolean @default(false)
+  twoFactorSecret  String?
+
+  // Password Reset
+  resetToken       String?
+  resetTokenExpiry DateTime?
+
+  // Subscription
+  subscriptionTier SubscriptionTier @default(STARTER)
+  subscriptionStatus SubscriptionStatus @default(ACTIVE)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  lastLoginAt DateTime?
+
+  // Relations
+  settings      UserSettings?
+  watchlists    Watchlist[]
+  chartLayouts  ChartLayout[]
+  favorites     Favorite[]
+  refreshTokens RefreshToken[]
+  subscriptions Subscription[]
+  payments      Payment[]
+
+  @@index([email])
+  @@index([username])
+  @@index([subscriptionTier])
+  @@map("users")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum SubscriptionTier {
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  EXPIRED
+  TRIAL
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+// User Settings
+model UserSettings {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  theme    String @default("dark")
+  language String @default("en-US")
+  timezone String @default("UTC")
+
+  // Chart preferences
+  defaultTimeframe String @default("1h")
+  defaultChartType String @default("candle_solid")
+
+  // Notification settings
+  emailNotifications Boolean @default(true)
+  priceAlerts        Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("user_settings")
+}
+
+// Watchlist
+model Watchlist {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name    String
+  symbols String[] // Array of trading symbols
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("watchlists")
+}
+
+// Chart Layout (saved chart configurations)
+model ChartLayout {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name       String
+  symbol     String
+  timeframe  String
+  indicators Json // Stored as JSON
+  overlays   Json // Drawings and overlays as JSON
+  settings   Json // Chart settings as JSON
+
+  isDefault Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([symbol])
+  @@map("chart_layouts")
+}
+
+// Favorite symbols
+model Favorite {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  symbol String
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, symbol])
+  @@index([userId])
+  @@map("favorites")
+}
+
+// Refresh Tokens for JWT
+model RefreshToken {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  token     String   @unique
+  expiresAt DateTime
+  isRevoked Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+// Published Charts (Admin drawings visible to users)
+model PublishedChart {
+  id String @id @default(uuid())
+
+  title       String
+  description String? @db.Text
+  symbol      String
+  timeframe   String
+
+  // Chart data - Complete snapshot of chart state
+  overlays   Json // Drawings and annotations (lines, fibonacci, shapes, etc)
+  indicators Json // Active indicators configuration
+  settings   Json // Chart configuration and styling
+  klineData  Json? // Optional: snapshot of kline data for exact reproduction
+
+  // Educational content
+  analysis    String?  @db.Text // Main analysis text
+  keyPoints   String[] // Bullet points of key observations
+  targetPrice Decimal? @db.Decimal(20, 8)
+  stopLoss    Decimal? @db.Decimal(20, 8)
+  riskReward  Decimal? @db.Decimal(5, 2)
+
+  // Pattern Categorization
+  pattern     ChartPattern? // Main pattern identified
+  patternTags String[] // Multiple patterns/tags for filtering
+  signalType  SignalType? // BULLISH, BEARISH, NEUTRAL
+
+  // Visibility and Display
+  isActive    Boolean @default(true)
+  isPublished Boolean @default(false)
+  isPinned    Boolean @default(false)
+  priority    Int     @default(0) // Higher priority = shown first
+
+  // Display locations
+  showOnDashboard Boolean @default(true)
+  showOnLogin     Boolean @default(false)
+  showInFeed      Boolean @default(true)
+
+  // Thumbnail for preview
+  thumbnail String? // URL or base64 of chart screenshot
+
+  // Author info
+  authorId   String
+  authorName String?
+
+  // Scheduling
+  publishedAt DateTime?
+  expiresAt   DateTime?
+
+  // Analytics
+  viewCount Int @default(0)
+  likeCount Int @default(0)
+
+  // Engagement tracking
+  interactions ChartInteraction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([symbol])
+  @@index([isActive, isPublished, priority])
+  @@index([showOnLogin])
+  @@index([pattern])
+  @@index([signalType])
+  @@index([publishedAt])
+  @@index([isPinned])
+  @@map("published_charts")
+}
+
+// Track user interactions with published charts
+model ChartInteraction {
+  id String @id @default(uuid())
+
+  chartId String
+  chart   PublishedChart @relation(fields: [chartId], references: [id], onDelete: Cascade)
+
+  userId String? // Optional: for anonymous tracking
+
+  action   String // "view", "like", "share", "fullscreen"
+  metadata Json? // Additional context
+
+  createdAt DateTime @default(now())
+
+  @@index([chartId])
+  @@index([userId])
+  @@index([action])
+  @@map("chart_interactions")
+}
+
+// Chart Pattern Categories
+enum ChartPattern {
+  // Wedges
+  RISING_WEDGE // Cunha Ascendente
+  FALLING_WEDGE // Cunha Descendente
+
+  // Trends
+  UPTREND // Tendência de Alta
+  DOWNTREND // Tendência de Baixa
+  SIDEWAYS // Lateral
+
+  // Triangles
+  SYMMETRIC_TRIANGLE // Triângulo Simétrico
+  ASCENDING_TRIANGLE // Triângulo Ascendente
+  DESCENDING_TRIANGLE // Triângulo Descendente
+
+  // Reversal Patterns
+  HEAD_AND_SHOULDERS // Ombro-Cabeça-Ombro
+  INVERSE_HEAD_SHOULDERS // OCO Invertido
+  DOUBLE_TOP // Topo Duplo
+  DOUBLE_BOTTOM // Fundo Duplo
+  TRIPLE_TOP // Topo Triplo
+  TRIPLE_BOTTOM // Fundo Triplo
+
+  // Continuation Patterns
+  FLAG // Bandeira
+  PENNANT // Flâmula
+  RECTANGLE // Retângulo
+
+  // Channels
+  ASCENDING_CHANNEL // Canal Ascendente
+  DESCENDING_CHANNEL // Canal Descendente
+  HORIZONTAL_CHANNEL // Canal Horizontal
+
+  // Harmonic Patterns
+  GARTLEY // Padrão Gartley
+  BUTTERFLY // Borboleta
+  BAT // Morcego
+  CRAB // Caranguejo
+
+  // Candlestick Patterns
+  DOJI // Doji
+  HAMMER // Martelo
+  SHOOTING_STAR // Estrela Cadente
+  ENGULFING // Engolfo
+
+  // Support/Resistance
+  SUPPORT_LEVEL // Nível de Suporte
+  RESISTANCE_LEVEL // Nível de Resistência
+  BREAKOUT // Rompimento
+  BREAKDOWN // Quebra
+
+  // Other
+  CUP_AND_HANDLE // Xícara com Alça
+  ROUNDING_BOTTOM // Fundo Arredondado
+  FIBONACCI_RETRACEMENT // Retração de Fibonacci
+  ELLIOTT_WAVE // Ondas de Elliott
+  CUSTOM // Personalizado
+}
+
+// Price Alerts
+model PriceAlert {
+  id     String @id @default(uuid())
+  userId String
+
+  symbol      String
+  targetPrice Decimal        @db.Decimal(20, 8)
+  condition   AlertCondition
+  message     String?
+
+  isTriggered Boolean   @default(false)
+  triggeredAt DateTime?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([symbol, isActive])
+  @@map("price_alerts")
+}
+
+enum AlertCondition {
+  ABOVE
+  BELOW
+  CROSSES_ABOVE
+  CROSSES_BELOW
+}
+
+// System Logs (for admin monitoring)
+model SystemLog {
+  id String @id @default(uuid())
+
+  level    LogLevel
+  service  String
+  message  String
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([level, createdAt])
+  @@index([service])
+  @@map("system_logs")
+}
+
+enum LogLevel {
+  INFO
+  WARN
+  ERROR
+  DEBUG
+}
+
+// Analytics (user activity tracking)
+model UserActivity {
+  id     String @id @default(uuid())
+  userId String
+
+  action   String // e.g., "chart_viewed", "symbol_searched", "indicator_added"
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action])
+  @@map("user_activities")
+}
+
+// ==================== CRYPTO ANALYTICS ====================
+
+// Screener - User saved filters
+model ScreenerFilter {
+  id     String @id @default(uuid())
+  userId String
+
+  name        String
+  description String?
+
+  // Filter criteria stored as JSON
+  criteria Json // {indicators: {...}, marketCap: {...}, volume: {...}, etc}
+
+  // Display settings
+  columns   String[] // Which columns to show
+  sortBy    String   @default("marketCap")
+  sortOrder String   @default("desc")
+
+  isPublic Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("screener_filters")
+}
+
+// AI Chart Pattern Detection Results (cached)
+model ChartPatternDetection {
+  id String @id @default(uuid())
+
+  symbol    String
+  timeframe String
+  pattern   ChartPattern
+
+  // Detection details
+  confidence  Decimal  @db.Decimal(5, 2) // 0-100
+  successRate Decimal? @db.Decimal(5, 2) // Historical success rate
+
+  // Pattern specifics
+  startTime        DateTime
+  endTime          DateTime?
+  priceAtDetection Decimal   @db.Decimal(20, 8)
+
+  // Coordinates and data
+  patternData Json // Specific points, lines, etc
+
+  // Analysis
+  targetPrice Decimal? @db.Decimal(20, 8)
+  stopLoss    Decimal? @db.Decimal(20, 8)
+  riskReward  Decimal? @db.Decimal(5, 2)
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, timeframe, pattern, startTime])
+  @@index([symbol, timeframe])
+  @@index([pattern, isActive])
+  @@map("chart_pattern_detections")
+}
+
+// Technical Signals Summary (cached per symbol/timeframe)
+model TechnicalSignal {
+  id String @id @default(uuid())
+
+  symbol    String
+  timeframe String
+
+  // Overall signals
+  trend      SignalType // BULLISH, BEARISH, NEUTRAL
+  momentum   SignalType
+  volume     SignalType
+  volatility SignalType
+
+  // Individual indicators
+  indicators Json // {RSI: {...}, MACD: {...}, MA: {...}, etc}
+
+  // Aggregated scores
+  bullishCount Int @default(0)
+  bearishCount Int @default(0)
+  neutralCount Int @default(0)
+
+  // Recommendations
+  recommendation String // "Strong Buy", "Buy", "Neutral", "Sell", "Strong Sell"
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, timeframe])
+  @@index([symbol])
+  @@index([recommendation])
+  @@map("technical_signals")
+}
+
+enum SignalType {
+  BULLISH
+  BEARISH
+  NEUTRAL
+}
+
+// Enhanced Price Alerts with more conditions
+model Alert {
+  id     String @id @default(uuid())
+  userId String
+
+  symbol    String
+  alertType AlertType
+
+  // Price alerts
+  targetPrice    Decimal?        @db.Decimal(20, 8)
+  priceCondition AlertCondition?
+
+  // Volume alerts
+  targetVolume    Decimal?        @db.Decimal(20, 2)
+  volumeCondition AlertCondition?
+
+  // Pattern alerts
+  patterns ChartPattern[]
+
+  // Indicator alerts
+  indicatorAlerts Json? // {RSI: {condition: "below", value: 30}, ...}
+
+  message String?
+
+  // Notification preferences
+  notifyWeb   Boolean @default(true)
+  notifyEmail Boolean @default(false)
+
+  isTriggered Boolean   @default(false)
+  triggeredAt DateTime?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isActive])
+  @@index([symbol, isActive])
+  @@map("alerts")
+}
+
+enum AlertType {
+  PRICE
+  VOLUME
+  PATTERN
+  INDICATOR
+  COMBINED
+}
+
+// ==================== TRADE SECTION ====================
+
+// DEX Aggregator Settings (Admin)
+model DexAggregatorConfig {
+  id String @id @default(uuid())
+
+  provider String @unique // "1inch", "paraswap", "0x", etc
+
+  apiKey    String?
+  apiSecret String?
+  baseUrl   String
+
+  isEnabled Boolean @default(true)
+  priority  Int     @default(0) // Higher = preferred
+
+  // Rate limits
+  requestsPerSecond Decimal? @db.Decimal(10, 2)
+  dailyLimit        Int?
+
+  metadata Json? // Provider-specific config
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("dex_aggregator_configs")
+}
+
+// Trade Routes (cached swap routes)
+model TradeRoute {
+  id String @id @default(uuid())
+
+  fromToken String
+  toToken   String
+  amount    Decimal @db.Decimal(30, 8)
+
+  provider String
+  route    Json // Full route details
+
+  estimatedOutput Decimal  @db.Decimal(30, 8)
+  priceImpact     Decimal  @db.Decimal(10, 4)
+  gasEstimate     Decimal? @db.Decimal(20, 0)
+
+  validUntil DateTime
+
+  createdAt DateTime @default(now())
+
+  @@index([fromToken, toToken])
+  @@index([validUntil])
+  @@map("trade_routes")
+}
+
+// Wallet Whitelist (Admin managed)
+model WhitelistedWallet {
+  id String @id @default(uuid())
+
+  address String  @unique
+  label   String?
+  reason  String?
+
+  addedBy String // Admin user ID
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@map("whitelisted_wallets")
+}
+
+// Transaction Audit Log
+model TransactionLog {
+  id     String  @id @default(uuid())
+  userId String?
+
+  transactionType String // "swap", "approve", "quote"
+
+  fromToken String?
+  toToken   String?
+  amount    Decimal? @db.Decimal(30, 8)
+
+  provider String?
+
+  status String // "pending", "success", "failed"
+  txHash String?
+
+  errorMessage String?
+  metadata     Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("transaction_logs")
+}
+
+// ==================== RESEARCH HUB ====================
+
+// Coin Picks (Admin curated)
+model CoinPick {
+  id String @id @default(uuid())
+
+  symbol String
+  name   String
+
+  title       String
+  description String @db.Text
+  analysis    String @db.Text
+
+  // Targets
+  entryPrice  Decimal? @db.Decimal(20, 8)
+  targetPrice Decimal? @db.Decimal(20, 8)
+  stopLoss    Decimal? @db.Decimal(20, 8)
+
+  // Categorization
+  category    String // "DeFi", "Layer1", "Gaming", etc
+  riskLevel   RiskLevel @default(MEDIUM)
+  timeHorizon String // "short", "medium", "long"
+
+  // Status
+  status PickStatus @default(ACTIVE)
+
+  // Admin
+  createdBy String
+
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+
+  viewCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([symbol])
+  @@index([isPublished, publishedAt])
+  @@index([category])
+  @@map("coin_picks")
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  VERY_HIGH
+}
+
+enum PickStatus {
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+// Whale Tracker
+model WhaleTransaction {
+  id String @id @default(uuid())
+
+  txHash     String @unique
+  blockchain String
+
+  fromAddress String
+  toAddress   String
+
+  token       String
+  tokenSymbol String
+  amount      Decimal @db.Decimal(30, 8)
+
+  usdValue Decimal? @db.Decimal(20, 2)
+
+  timestamp DateTime
+
+  // Classification
+  txType     String // "transfer", "swap", "deposit", "withdrawal"
+  isExchange Boolean @default(false)
+
+  // Admin curation
+  isHighlighted Boolean @default(false)
+  note          String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tokenSymbol])
+  @@index([timestamp])
+  @@index([isHighlighted])
+  @@map("whale_transactions")
+}
+
+// Market Reports
+model MarketReport {
+  id String @id @default(uuid())
+
+  title   String
+  summary String @db.Text
+  content String @db.Text
+
+  reportType String // "weekly", "monthly", "special"
+
+  // Metadata
+  coverImage String?
+  tags       String[]
+
+  // Admin
+  author String
+
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+
+  viewCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isPublished, publishedAt])
+  @@index([reportType])
+  @@map("market_reports")
+}
+
+// Valuation Comparisons
+model ValuationComparison {
+  id String @id @default(uuid())
+
+  title       String
+  description String @db.Text
+
+  // Coins being compared
+  symbols String[]
+
+  // Metrics as JSON
+  metrics Json // {marketCap: {...}, tvl: {...}, revenue: {...}, etc}
+
+  conclusion String @db.Text
+
+  // Admin
+  createdBy String
+
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+
+  viewCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isPublished])
+  @@map("valuation_comparisons")
+}
+
+// Featured Projects
+model FeaturedProject {
+  id String @id @default(uuid())
+
+  name   String
+  symbol String
+
+  description String @db.Text
+  category    String
+
+  // Links
+  website  String?
+  twitter  String?
+  telegram String?
+  discord  String?
+
+  // Highlights
+  highlights String[]
+
+  // Metrics
+  marketCap Decimal? @db.Decimal(20, 2)
+  tvl       Decimal? @db.Decimal(20, 2)
+
+  logo String?
+
+  // Admin
+  addedBy String
+
+  isActive Boolean @default(true)
+  priority Int     @default(0)
+
+  viewCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, priority])
+  @@index([category])
+  @@map("featured_projects")
+}
+
+// ==================== NEWS & EVENTS ====================
+
+// News Articles
+model NewsArticle {
+  id String @id @default(uuid())
+
+  title   String
+  summary String  @db.Text
+  content String? @db.Text
+
+  url    String @unique
+  source String
+
+  imageUrl String?
+
+  // Categorization
+  category String?
+  tags     String[]
+
+  // Related
+  relatedSymbols String[]
+
+  // Curation
+  isEditorPick Boolean @default(false)
+  isFeatured   Boolean @default(false)
+
+  publishedAt DateTime
+
+  viewCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([publishedAt])
+  @@index([isEditorPick])
+  @@index([isFeatured])
+  @@index([source])
+  @@map("news_articles")
+}
+
+// Events Calendar
+model Event {
+  id String @id @default(uuid())
+
+  title       String
+  description String @db.Text
+
+  eventType String // "conference", "launch", "update", "partnership", etc
+
+  // Related
+  relatedSymbols String[]
+  project        String?
+
+  // Timing
+  startDate DateTime
+  endDate   DateTime?
+
+  // Location (virtual or physical)
+  location String?
+  url      String?
+
+  // Importance
+  importance EventImportance @default(MEDIUM)
+
+  // Admin
+  addedBy String
+
+  isPublished Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([startDate])
+  @@index([isPublished])
+  @@index([importance])
+  @@map("events")
+}
+
+enum EventImportance {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// News Sources Configuration (Admin)
+model NewsSource {
+  id String @id @default(uuid())
+
+  name String @unique
+  type String // "rss", "api", "manual"
+
+  url    String?
+  apiKey String?
+
+  // Parsing config
+  config Json?
+
+  isEnabled Boolean @default(true)
+
+  lastFetchedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("news_sources")
+}
+
+// Published News (Admin created)
+model PublishedNews {
+  id String @id @default(uuid())
+
+  title    String
+  subtitle String?
+
+  // Content types
+  contentType NewsContentType
+
+  // For URL/iframe type
+  sourceUrl String? @db.Text
+
+  // For HTML type
+  htmlContent String? @db.Text
+
+  // Common fields
+  thumbnail String?
+  excerpt   String? @db.Text
+
+  // Categorization
+  category String? // "Market", "Tech", "Regulation", etc
+  tags     String[]
+
+  // Related assets
+  relatedSymbols String[]
+
+  // Visibility
+  isPublished Boolean @default(false)
+  isPinned    Boolean @default(false)
+  priority    Int     @default(0)
+
+  // Display settings
+  showInDashboard Boolean @default(true)
+  showInNewsPage  Boolean @default(true)
+
+  // Author
+  authorId   String
+  authorName String?
+
+  // Scheduling
+  publishedAt DateTime?
+  expiresAt   DateTime?
+
+  // Analytics
+  viewCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isPublished, priority])
+  @@index([publishedAt])
+  @@index([isPinned])
+  @@index([category])
+  @@map("published_news")
+}
+
+enum NewsContentType {
+  URL // Link to external article (shown in iframe)
+  HTML // Custom HTML content
+  HYBRID // Both URL and HTML
+}
+
+// ==================== SUBSCRIPTION & PAYMENTS ====================
+
+// Subscription History
+model Subscription {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tier   SubscriptionTier
+  status SubscriptionStatus
+
+  // Billing
+  price         Decimal  @db.Decimal(10, 2)
+  currency      String   @default("USD")
+  billingCycle  String   @default("monthly") // monthly, yearly
+
+  // Dates
+  startDate     DateTime @default(now())
+  endDate       DateTime?
+  renewalDate   DateTime?
+  cancelledAt   DateTime?
+
+  // Payment Gateway
+  stripeSubscriptionId String? @unique
+  stripeCustomerId     String?
+
+  // Metadata
+  metadata Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([tier])
+  @@map("subscriptions")
+}
+
+// Payment Records
+model Payment {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  amount        Decimal       @db.Decimal(10, 2)
+  currency      String        @default("USD")
+  status        PaymentStatus
+  paymentMethod String? // card, paypal, etc
+
+  // Subscription link
+  subscriptionTier SubscriptionTier
+
+  // Payment Gateway
+  stripePaymentIntentId String? @unique
+  stripeChargeId        String?
+
+  // Receipt
+  receiptUrl String?
+  invoiceUrl String?
+
+  // Metadata
+  description String?
+  metadata    Json?
+
+  paidAt    DateTime?
+  failedAt  DateTime?
+  refundedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([subscriptionTier])
+  @@map("payments")
+}
+
+// Plan Features Configuration (Admin managed)
+model PlanFeature {
+  id String @id @default(uuid())
+
+  tier        SubscriptionTier @unique
+  name        String
+  price       Decimal          @db.Decimal(10, 2)
+  yearlyPrice Decimal?         @db.Decimal(10, 2)
+
+  // Feature limits
+  maxWatchlists       Int     @default(-1) // -1 = unlimited
+  maxChartLayouts     Int     @default(-1)
+  maxAlerts           Int     @default(-1)
+  maxScreenerFilters  Int     @default(-1)
+
+  // Feature flags
+  advancedIndicators  Boolean @default(false)
+  patternDetection    Boolean @default(false)
+  priceAlerts         Boolean @default(false)
+  emailNotifications  Boolean @default(false)
+  prioritySupport     Boolean @default(false)
+  customRoles         Boolean @default(false)
+  apiAccess           Boolean @default(false)
+  advancedReporting   Boolean @default(false)
+  dedicatedManager    Boolean @default(false)
+  ssoEnabled          Boolean @default(false)
+
+  // Feature list (for display)
+  features    String[]
+  description String   @db.Text
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("plan_features")
+}
+
+// ==================== SYSTEM SETTINGS ====================
+
+// SMTP Email Settings (Admin configured)
+model SmtpSettings {
+  id String @id @default(uuid())
+
+  host     String
+  port     Int
+  secure   Boolean @default(false)
+  username String
+  password String
+
+  fromEmail String
+  fromName  String
+
+  isEnabled Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("smtp_settings")
+}

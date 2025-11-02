@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: trading_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trading_user
+      POSTGRES_PASSWORD: d3VvX3EV3o6AdTB2WytFewqjSAYV1CI1WySBrYM4VPw=
+      POSTGRES_DB: trading_platform
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - trading_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trading_user -d trading_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: trading_redis
+    restart: unless-stopped
+    command: redis-server --requirepass ztHT8uPxBKu9vOO/NtxCPxDRGCi3WjZkqrk6lNbuKG4=
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - trading_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: trading_backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://trading_user:d3VvX3EV3o6AdTB2WytFewqjSAYV1CI1WySBrYM4VPw=@postgres:5432/trading_platform
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ztHT8uPxBKu9vOO/NtxCPxDRGCi3WjZkqrk6lNbuKG4=
+      JWT_SECRET: zaq8oyqLYlFwgdbW7RH+sqdekBSBejYTFQF7vyPBxB7VfXzWCMIqWnaigrR9Sfn2
+      JWT_EXPIRATION: 7d
+      REFRESH_TOKEN_SECRET: bAJBGEnuSUbWe1ri7zuF5t44xjNjNY32vFjWQXYFlTULLf4fcwFrTdgFQE5bUT9d
+      REFRESH_TOKEN_EXPIRATION: 30d
+      BINANCE_API_URL: https://api.binance.com
+      BINANCE_WS_URL: wss://stream.binance.com:9443
+      CORS_ORIGIN: https://app.terminalpricing.com.br,https://admin.terminalpricing.com.br
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - trading_network
+
+  # Frontend App (User Interface)
+  frontend-app:
+    build:
+      context: ./frontend-app
+      dockerfile: Dockerfile
+    container_name: trading_frontend_app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: https://api.terminalpricing.com.br
+      NEXT_PUBLIC_WS_URL: wss://api.terminalpricing.com.br
+    depends_on:
+      - backend
+    networks:
+      - trading_network
+
+  # Frontend Admin (Admin Panel)
+  frontend-admin:
+    build:
+      context: ./frontend-admin
+      dockerfile: Dockerfile
+    container_name: trading_frontend_admin
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: https://api.terminalpricing.com.br
+      NEXT_PUBLIC_WS_URL: wss://api.terminalpricing.com.br
+    depends_on:
+      - backend
+    networks:
+      - trading_network
+
+networks:
+  trading_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
