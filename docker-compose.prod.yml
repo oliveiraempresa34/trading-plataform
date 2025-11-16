@@ -55,6 +55,8 @@ services:
       target: runner
     container_name: trading_backend_prod
     restart: always
+    ports:
+      - "3001:3001"
     environment:
       NODE_ENV: production
       PORT: 3001
@@ -93,6 +95,8 @@ services:
       target: runner
     container_name: trading_frontend_app_prod
     restart: always
+    ports:
+      - "3000:3000"
     environment:
       NODE_ENV: production
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
@@ -115,6 +119,8 @@ services:
       target: runner
     container_name: trading_frontend_admin_prod
     restart: always
+    ports:
+      - "3002:3000"
     environment:
       NODE_ENV: production
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}

@@ -7,7 +7,17 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private pool: Pool;
 
   constructor(private configService: ConfigService) {
-    const databaseUrl = this.configService.get<string>('DATABASE_URL');
+    // Try process.env first since ConfigModule might have ignoreEnvFile set
+    const databaseUrl = process.env.DATABASE_URL || this.configService.get<string>('DATABASE_URL');
+
+    if (!databaseUrl) {
+      console.error('DATABASE_URL not found in process.env or ConfigService');
+      console.error('process.env.DATABASE_URL:', process.env.DATABASE_URL);
+      console.error('configService.get:', this.configService.get<string>('DATABASE_URL'));
+      throw new Error('DATABASE_URL is not defined in environment variables');
+    }
+
+    console.log('✅ Using DATABASE_URL:', databaseUrl ? 'Found' : 'Missing');
 
     this.pool = new Pool({
       connectionString: databaseUrl,

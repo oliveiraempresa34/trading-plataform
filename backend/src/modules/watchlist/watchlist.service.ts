@@ -7,7 +7,7 @@ export class WatchlistService {
 
   async create(userId: string, name: string, symbols: string[]) {
     const result = await this.db.query(
-      `INSERT INTO "watchlist" ("userId", name, symbols)
+      `INSERT INTO "watchlists" ("userId", name, symbols)
        VALUES ($1, $2, $3)
        RETURNING *`,
       [userId, name, symbols]
@@ -17,7 +17,7 @@ export class WatchlistService {
 
   async findByUser(userId: string) {
     const result = await this.db.query(
-      `SELECT * FROM "watchlist"
+      `SELECT * FROM "watchlists"
        WHERE "userId" = $1
        ORDER BY "createdAt" DESC`,
       [userId]
@@ -26,7 +26,7 @@ export class WatchlistService {
   }
 
   async findById(id: string) {
-    return this.db.findOne('watchlist', { id });
+    return this.db.findOne('watchlists', { id });
   }
 
   async update(id: string, data: { name?: string; symbols?: string[] }) {
@@ -35,7 +35,7 @@ export class WatchlistService {
     const setClause = keys.map((key, i) => `"${key}" = $${i + 2}`).join(', ');
 
     const result = await this.db.query(
-      `UPDATE "watchlist"
+      `UPDATE "watchlists"
        SET ${setClause}
        WHERE id = $1
        RETURNING *`,
@@ -45,15 +45,15 @@ export class WatchlistService {
   }
 
   async delete(id: string) {
-    return this.db.delete('watchlist', { id });
+    return this.db.delete('watchlists', { id });
   }
 
   async addSymbol(id: string, symbol: string) {
-    const watchlist = await this.db.findOne('watchlist', { id });
+    const watchlist = await this.db.findOne('watchlists', { id });
 
     if (!watchlist.symbols.includes(symbol)) {
       const result = await this.db.query(
-        `UPDATE "watchlist"
+        `UPDATE "watchlists"
          SET symbols = array_append(symbols, $1)
          WHERE id = $2
          RETURNING *`,
@@ -67,7 +67,7 @@ export class WatchlistService {
 
   async removeSymbol(id: string, symbol: string) {
     const result = await this.db.query(
-      `UPDATE "watchlist"
+      `UPDATE "watchlists"
        SET symbols = array_remove(symbols, $1)
        WHERE id = $2
        RETURNING *`,

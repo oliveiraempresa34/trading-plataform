@@ -32,7 +32,7 @@ import { EmailModule } from './modules/email/email.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath: process.env.NODE_ENV === 'production' ? undefined : '.env',
     }),
     // Rate Limiting: 100 requests per minute per IP
     ThrottlerModule.forRoot([{
